@@ -1,0 +1,52 @@
+                            ┌──────────────────────────┐
+   TASK (free-form)  ───►   │  META-PROMPT GENERATOR   │   ◄── small, hand-written
+   + success criteria       │  (MPG)                   │       "instruction-prompt"
+                            └────────────┬─────────────┘       (not a task prompt)
+                                         │ synthesizes
+                                         ▼
+                            ┌──────────────────────────┐
+                            │  TASK PROMPT P           │  ◄── fully generated
+                            │  + TOOL PLAN T           │      per task
+                            │  + STRATEGY S            │
+                            └────────────┬─────────────┘
+                                         │ runs inside
+                                         ▼
+        ┌──────────────────────────────────────────────────────────────┐
+         │                    SYNTHAGENT (the loop)                     │
+        │                                                              │
+        │    ┌─────────┐    plan     ┌─────────┐   tool calls   ┌─────┐ │
+        │    │ PLANNER │ ──────────► │EXECUTOR │ ─────────────► │ENV  │ │
+        │    └────┬────┘             └────┬────┘                └──┬──┘ │
+        │         ▲                       │ observations           │    │
+        │         │ replan                ▼                        │    │
+        │         │                 ┌─────────┐                    │    │
+        │         └──────────────── │MEMORY / │ ◄──────────────────┘    │
+        │                           │STATE S  │                          │
+        │                           └────┬────┘                          │
+        │                                │ trajectory                    │
+        │                                ▼                               │
+        │                         ┌─────────────┐                        │
+        │                         │  VERIFIER V │ ◄── rubric/tests/oracle│
+        │                         └──────┬──────┘                        │
+        │                                │ score + critique              │
+        │                                ▼                               │
+        │                         ┌─────────────┐                        │
+        │                         │ REFLECTOR R │ ──► revise P/T/S       │
+        │                         └─────────────┘                        │
+        └──────────────────────────────────────────────────────────────┘
+                                         │
+                            loop until V=Pass or budget exhausted
+
+
+
+What each component does, and where it comes from
+Component	Role	Source / inspiration
+MPG (Meta-Prompt Generator)	The one piece of human-written text — instructions for generating prompts, not the prompt itself. Takes (task, success_criteria, available_tools, history) and produces (P, T, S).	Meta-prompting (Suzgun et al., Zhang et al. — "Recursive Meta-Prompting" formalized as a monad on the task category). The MPG is the "join" operation.
+Task Prompt P	Generated per task: role, format, constraints, examples.	ADAS "agents in code" — the prompt is an artifact the meta-agent produces, not a fixed string.
+Tool Plan T	Which tools to use, in what order, with what arguments schema.	AutoHarness — synthesized harness code defines the legal action surface. Stops the agent from making illegal moves.
+Strategy S	ReAct? Plan-and-execute? Decompose-then-solve? Self-consistency? The MPG picks the loop style.	Self-Refine / Reflexion / ReAct — these aren't separate systems, they're strategies the MPG selects between.
+PEV Loop (Planner→Executor→Verifier)	The execution cycle. Runs in a sandbox with deterministic sensors.	"Code as Agent Harness" §Layer 2.4 — the canonical control mechanism.
+Verifier V	Hard verifier = tests, schema checks, ground-truth diff, code execution. Soft verifier = LLM-as-judge with a rubric.	"Code as Agent Harness" emphasizes that code gives you executability and inspectability — i.e. cheap, deterministic verification. The harness survey's V component (Evaluation Interface).
+Reflector R	When V fails, R diagnoses: bad prompt? wrong tool? wrong strategy? bad execution? Then either (a) revises P/T/S in place, or (b) calls back to MPG to regenerate from scratch.	Reflexion (Shinn et al.) + Self-Refine (Madaan et al.). The difference from those papers: R can edit the prompt template, not just the answer.
+State Store S	Trajectory of (prompt, tools, execution_trace, verifier_score, critique, lessons). Persistent across attempts.	MemGPT-style hierarchical memory; harness survey's S component.
+Lifecycle hooks L	Sandbox, auth, rate limits, cost caps, abort conditions. The "stop the agent from breaking things" layer.	Harness survey's L component; SandboxEscapeBench-style runtime guards.
